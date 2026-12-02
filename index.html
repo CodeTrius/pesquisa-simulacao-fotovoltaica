@@ -1,0 +1,326 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Simulação Fotovoltaica INMET Nordeste · CodeTrius</title>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.7/dist/chart.umd.min.js"></script>
+  <style>
+    :root {
+      --bg: #0d1117;
+      --surface: #161b22;
+      --border: #30363d;
+      --text: #e6edf3;
+      --muted: #8b949e;
+      --accent: #00ff99;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      background: var(--bg);
+      color: var(--text);
+      font-family: Inter, system-ui, -apple-system, sans-serif;
+    }
+    a { color: var(--accent); text-decoration: none; }
+    header {
+      border-bottom: 1px solid var(--border);
+      padding: 14px 20px;
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+      gap: 12px;
+    }
+    header h1 { margin: 0; font-size: 1.15rem; font-family: ui-monospace, monospace; color: var(--accent); }
+    .nav { display: flex; gap: 14px; font-size: 0.9rem; }
+    .container { max-width: 1220px; margin: 0 auto; padding: 20px; }
+    .panel {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 16px;
+      margin-bottom: 18px;
+    }
+    .uf-pills { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; }
+    .pill {
+      background: #0d1117;
+      color: var(--muted);
+      border: 1px solid var(--border);
+      border-radius: 999px;
+      padding: 5px 12px;
+      font-size: 0.85rem;
+      font-family: ui-monospace, monospace;
+      cursor: pointer;
+    }
+    .pill.active { background: rgba(0,255,153,0.14); color: var(--accent); border-color: var(--accent); }
+    .row { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; }
+    input[type="search"], select {
+      background: #0d1117;
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 8px 12px;
+      font-size: 0.9rem;
+    }
+    input[type="search"] { flex: 1; min-width: 220px; }
+    .kpis {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+      gap: 12px;
+      margin-bottom: 18px;
+    }
+    .kpi { background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 12px 14px; }
+    .kpi span { display: block; color: var(--muted); font-size: 0.8rem; }
+    .kpi strong { font-family: ui-monospace, monospace; font-size: 1.25rem; color: var(--accent); }
+    .charts-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(420px, 1fr));
+      gap: 18px;
+      margin-bottom: 18px;
+    }
+    .chart-box { position: relative; height: 310px; }
+    h2 { margin: 0 0 12px; font-size: 1rem; font-family: ui-monospace, monospace; }
+    .table-wrap { max-height: 380px; overflow: auto; border: 1px solid var(--border); border-radius: 8px; }
+    table { width: 100%; border-collapse: collapse; font-size: 0.86rem; }
+    th, td { padding: 8px 10px; border-bottom: 1px solid var(--border); text-align: left; }
+    th { position: sticky; top: 0; background: #0d1117; color: var(--muted); }
+    td.num { text-align: right; font-family: ui-monospace, monospace; }
+    .figs { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 14px; }
+    .fig-card { background: #0d1117; border: 1px solid var(--border); border-radius: 8px; padding: 10px; }
+    .fig-card img { width: 100%; border-radius: 6px; display: block; }
+    .fig-card span { display: block; margin-top: 8px; font-size: 0.84rem; color: var(--muted); }
+    @media (max-width: 600px) { .charts-grid { grid-template-columns: 1fr; } }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>Explorador Solar INMET Nordeste · Fixo vs. Rastreador 1 Eixo</h1>
+    <div class="nav">
+      <a href="https://codetrius.github.io/PortfolioPage/projeto.html?area=energia">Portfólio</a>
+      <a href="https://github.com/CodeTrius/pesquisa-simulacao-fotovoltaica" target="_blank" rel="noopener">Repositório ↗</a>
+    </div>
+  </header>
+
+  <main class="container">
+    <section class="panel">
+      <div id="uf-pills" class="uf-pills"></div>
+      <div class="row">
+        <input id="search" type="search" placeholder="Buscar por estação ou código (ex: GUANAMBI, A421, SALVADOR)...">
+        <select id="sort-by">
+          <option value="score">Ordenar por Score</option>
+          <option value="gMar">Maior ganho em Março (%)</option>
+          <option value="gJun">Maior ganho em Junho (%)</option>
+          <option value="fracClaro">Maior fração de céu claro</option>
+          <option value="sensorKJ">Maior irradiação registrada</option>
+        </select>
+        <label style="font-size:0.9rem; cursor:pointer;">
+          <input id="only-ok" type="checkbox" checked> Apenas sensores válidos (sensorOK = 1)
+        </label>
+      </div>
+    </section>
+
+    <section id="kpis" class="kpis"></section>
+
+    <section class="charts-grid">
+      <div class="panel">
+        <h2>Top 15 estações: ganho do rastreador (%)</h2>
+        <div class="chart-box"><canvas id="bar-chart"></canvas></div>
+      </div>
+      <div class="panel">
+        <h2>Fração de céu claro × Ganho em março (%)</h2>
+        <div class="chart-box"><canvas id="scatter-chart"></canvas></div>
+      </div>
+    </section>
+
+    <section class="panel">
+      <h2>Ranking das estações filtradas</h2>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Código</th><th>Estação</th><th>UF</th>
+              <th class="num">Lat</th><th class="num">Ganho Mar</th>
+              <th class="num">Ganho Jun</th><th class="num">Céu Claro</th><th class="num">Score</th>
+            </tr>
+          </thead>
+          <tbody id="table-body"></tbody>
+        </table>
+      </div>
+    </section>
+
+    <section class="panel">
+      <h2>Figuras geradas pelos scripts MATLAB</h2>
+      <div class="figs">
+        <div class="fig-card"><img src="./fig1_energia_por_ceu.png" alt="Energia por condição de céu"><span>Energia gerada por condição de céu</span></div>
+        <div class="fig-card"><img src="./fig2_ganho_regional.png" alt="Ganho regional"><span>Ganho regional no Nordeste</span></div>
+        <div class="fig-card"><img src="./Energia%20Gerada%20(2023).png" alt="Energia Gerada 2023"><span>Energia Gerada (2023)</span></div>
+        <div class="fig-card"><img src="./Energia%20Gerada%20(2025).png" alt="Energia Gerada 2025"><span>Energia Gerada (2025)</span></div>
+        <div class="fig-card"><img src="./LCOE%20Comparativo%20(2023).png" alt="LCOE Comparativo 2023"><span>LCOE Comparativo (2023)</span></div>
+        <div class="fig-card"><img src="./LCOE%20Comparativo%20(2025).png" alt="LCOE Comparativo 2025"><span>LCOE Comparativo (2025)</span></div>
+      </div>
+    </section>
+  </main>
+
+  <script>
+    let stations = [];
+    let activeUf = "ALL";
+    let barChart = null;
+    let scatterChart = null;
+
+    const ufPills = document.getElementById("uf-pills");
+    const searchEl = document.getElementById("search");
+    const sortEl = document.getElementById("sort-by");
+    const onlyOkEl = document.getElementById("only-ok");
+    const kpisEl = document.getElementById("kpis");
+    const tableBody = document.getElementById("table-body");
+
+    function num(v) {
+      const n = Number(v);
+      return Number.isFinite(n) ? n : null;
+    }
+
+    function parseCsv(txt) {
+      const lines = txt.trim().split(/\r?\n/);
+      const headers = lines[0].split(",").map((h) => h.trim());
+      return lines.slice(1).map((line) => {
+        const cols = line.split(",");
+        const obj = {};
+        headers.forEach((h, i) => { obj[h] = (cols[i] || "").trim(); });
+        return {
+          cod: obj.cod,
+          nome: obj.nome,
+          uf: obj.uf,
+          lat: num(obj.lat),
+          sensorKJ: num(obj.sensorKJ),
+          sensorOK: num(obj.sensorOK) === 1,
+          gMar: num(obj.gMar),
+          gJun: num(obj.gJun),
+          fracClaro: num(obj.fracClaro),
+          score: num(obj.score)
+        };
+      }).filter((r) => r.cod && r.uf);
+    }
+
+    function avg(arr) {
+      const valid = arr.filter((x) => x !== null);
+      if (!valid.length) return 0;
+      return valid.reduce((a, b) => a + b, 0) / valid.length;
+    }
+
+    function renderUfs() {
+      const ufs = Array.from(new Set(stations.map((s) => s.uf))).sort();
+      const allBtn = `<button type="button" class="pill ${activeUf === "ALL" ? "active" : ""}" data-uf="ALL">Todos (${stations.length})</button>`;
+      const btns = ufs.map((uf) => {
+        const cnt = stations.filter((s) => s.uf === uf).length;
+        return `<button type="button" class="pill ${activeUf === uf ? "active" : ""}" data-uf="${uf}">${uf} (${cnt})</button>`;
+      }).join("");
+      ufPills.innerHTML = allBtn + btns;
+    }
+
+    function update() {
+      const q = searchEl.value.trim().toLowerCase();
+      const sortKey = sortEl.value;
+      const onlyOk = onlyOkEl.checked;
+
+      const filtered = stations.filter((s) => {
+        if (activeUf !== "ALL" && s.uf !== activeUf) return false;
+        if (onlyOk && !s.sensorOK) return false;
+        if (q && !(`${s.cod} ${s.nome} ${s.uf}`.toLowerCase().includes(q))) return false;
+        return true;
+      }).sort((a, b) => (b[sortKey] ?? -Infinity) - (a[sortKey] ?? -Infinity));
+
+      const top = filtered[0];
+      kpisEl.innerHTML = `
+        <div class="kpi"><span>Estações filtradas</span><strong>${filtered.length}</strong></div>
+        <div class="kpi"><span>Ganho médio em Março</span><strong>${avg(filtered.map((s) => s.gMar)).toFixed(2)}%</strong></div>
+        <div class="kpi"><span>Ganho médio em Junho</span><strong>${avg(filtered.map((s) => s.gJun)).toFixed(2)}%</strong></div>
+        <div class="kpi"><span>Líder no filtro</span><strong>${top ? `${top.cod} (${top.uf})` : "—"}</strong></div>
+      `;
+
+      const top15 = filtered.slice(0, 15);
+      if (barChart) barChart.destroy();
+      barChart = new Chart(document.getElementById("bar-chart"), {
+        type: "bar",
+        data: {
+          labels: top15.map((s) => `${s.cod} (${s.uf})`),
+          datasets: [
+            { label: "Ganho Março (%)", data: top15.map((s) => s.gMar), backgroundColor: "rgba(0,255,153,0.7)" },
+            { label: "Ganho Junho (%)", data: top15.map((s) => s.gJun), backgroundColor: "rgba(56,189,248,0.7)" }
+          ]
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          plugins: { legend: { labels: { color: "#e6edf3" } } },
+          scales: {
+            x: { ticks: { color: "#8b949e" }, grid: { color: "rgba(48,54,61,0.35)" } },
+            y: { ticks: { color: "#8b949e" }, grid: { color: "rgba(48,54,61,0.35)" } }
+          }
+        }
+      });
+
+      const pts = filtered.filter((s) => s.fracClaro !== null && s.gMar !== null);
+      if (scatterChart) scatterChart.destroy();
+      scatterChart = new Chart(document.getElementById("scatter-chart"), {
+        type: "scatter",
+        data: {
+          datasets: [{
+            label: "Estações INMET",
+            data: pts.map((s) => ({ x: s.fracClaro, y: s.gMar, label: `${s.nome} (${s.cod}/${s.uf})` })),
+            backgroundColor: "rgba(0,255,153,0.75)",
+            pointRadius: 5
+          }]
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          plugins: {
+            legend: { labels: { color: "#e6edf3" } },
+            tooltip: {
+              callbacks: {
+                label: (ctx) => `${ctx.raw.label}: céu=${(ctx.raw.x * 100).toFixed(1)}%, ganho=${ctx.raw.y.toFixed(2)}%`
+              }
+            }
+          },
+          scales: {
+            x: { title: { display: true, text: "Fração de céu claro", color: "#8b949e" }, ticks: { color: "#8b949e" }, grid: { color: "rgba(48,54,61,0.35)" } },
+            y: { title: { display: true, text: "Ganho Março (%)", color: "#8b949e" }, ticks: { color: "#8b949e" }, grid: { color: "rgba(48,54,61,0.35)" } }
+          }
+        }
+      });
+
+      tableBody.innerHTML = filtered.map((s) => `
+        <tr>
+          <td><code>${s.cod}</code></td>
+          <td>${s.nome}</td>
+          <td>${s.uf}</td>
+          <td class="num">${s.lat !== null ? s.lat.toFixed(2) : "—"}</td>
+          <td class="num">${s.gMar !== null ? s.gMar.toFixed(2) + "%" : "—"}</td>
+          <td class="num">${s.gJun !== null ? s.gJun.toFixed(2) + "%" : "—"}</td>
+          <td class="num">${s.fracClaro !== null ? (s.fracClaro * 100).toFixed(1) + "%" : "—"}</td>
+          <td class="num">${s.score !== null ? s.score.toFixed(1) : "—"}</td>
+        </tr>
+      `).join("");
+    }
+
+    ufPills.addEventListener("click", (e) => {
+      const btn = e.target.closest("button[data-uf]");
+      if (!btn) return;
+      activeUf = btn.getAttribute("data-uf");
+      renderUfs();
+      update();
+    });
+    searchEl.addEventListener("input", update);
+    sortEl.addEventListener("change", update);
+    onlyOkEl.addEventListener("change", update);
+
+    fetch("./ranking_estacoes_NE.csv")
+      .then((r) => r.text())
+      .then((txt) => {
+        stations = parseCsv(txt);
+        renderUfs();
+        update();
+      });
+  </script>
+</body>
+</html>

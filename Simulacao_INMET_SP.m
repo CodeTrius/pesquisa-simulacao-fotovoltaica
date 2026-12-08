@@ -51,6 +51,7 @@ p.coef_temp=-0.004; p.temp_ref=25; p.kt_threshold=0.4;
 %% 2. LEITURA E LIMPEZA DO CSV INMET
 % Le tudo como texto, separa por ';'
 fid = fopen(arquivo_inmet,'r','n','latin1');
+if fid < 0, error('Falha ao abrir CSV do INMET.'); end
 linhas = textscan(fid,'%s','Delimiter','\n','Whitespace',''); fclose(fid);
 linhas = linhas{1};
 
@@ -77,8 +78,8 @@ ndados = numel(linhas)-hdr;
 GHI_h=nan(ndados,1); Tmp_h=nan(ndados,1); doy=nan(ndados,1); hora_br=nan(ndados,1); mes_h=nan(ndados,1);
 cnt=0;
 for i = hdr+1:numel(linhas)
-    p_ = strsplit(linhas{i},';');
-    if numel(p_) < ic_rad, continue; end
+    p_ = strsplit(linhas{i},';','CollapseDelimiters',false);
+    if numel(p_) < max([ic_rad,ic_data,ic_hora]), continue; end
     cnt=cnt+1;
 
     % radiacao kJ/m2 -> W/m2 (divide por 3.6)
@@ -101,19 +102,22 @@ for i = hdr+1:numel(linhas)
         else                          % DDMMYYYY
             dd=str2double(ds(1:2)); mm=str2double(ds(3:4)); yy=str2double(ds(5:8));
         end
-        doy(cnt)=day(datetime(yy,mm,dd),'dayofyear');
-        mes_h(cnt)=mm;
+        hs = regexprep(p_{ic_hora},'[^0-9]','');
+        hu = str2double(hs(1:min(2,end)));
+        if isfinite(hu) && hu>=0 && hu<=23 && mm>=1 && mm<=12 && dd>=1 && dd<=eomday(yy,mm)
+            local = datetime(yy,mm,dd) + hours(hu-3);
+            doy(cnt)=day(local,'dayofyear');
+            mes_h(cnt)=month(local);
+            hora_br(cnt)=hour(local);
+        end
     end
-
-    % hora UTC -> Brasilia (-3h)
-    hs = regexprep(p_{ic_hora},'[^0-9]','');
-    hu = str2double(hs(1:min(2,end)));
-    hb = mod(hu-3,24);
-    hora_br(cnt)=hb;
 end
 GHI_h=GHI_h(1:cnt); Tmp_h=Tmp_h(1:cnt); doy=doy(1:cnt); hora_br=hora_br(1:cnt); mes_h=mes_h(1:cnt);
+valid_date = isfinite(doy) & isfinite(hora_br) & isfinite(mes_h);
+GHI_h(~isfinite(GHI_h))=NaN;
+fprintf('Linhas lidas: %d | data/hora invalidas: %d | GHI ausente: %d | GHI positiva: %d\n', cnt, nnz(~valid_date), nnz(isnan(GHI_h)), nnz(GHI_h>0));
+% Preserva a premissa anterior de imputacao, agora com lacunas contabilizadas.
 GHI_h(isnan(GHI_h))=0; GHI_h(GHI_h<0)=0;
-fprintf('Linhas lidas: %d | radiacao valida: %d\n', cnt, nnz(GHI_h>0));
 
 %% 3. LOOP POR MES (3 e 6), SEPARADOS
 nome_mes = containers.Map({3,6},{'MARCO','JUNHO'});
